@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Casey’s workout card</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2ee;color:#182820;font:16px system-ui;padding:16px}main{max-width:620px;margin:auto}header,section{background:white;border:1px solid #d9e3da;border-radius:16px;padding:16px;margin-bottom:12px}header{background:#193c2c;color:white}h1,h2,h3,p{margin:0 0 9px}h2{font-size:20px}h3{font-size:17px}small{display:block;margin:6px 0;color:#4b5d50}header small{color:#e0eee4}button,select,input,textarea{font:inherit}button,select,input:not([type=checkbox]):not([type=range]),textarea{min-height:44px;border:1px solid #a5b8aa;border-radius:8px;padding:8px;background:white;color:#182820}button{cursor:pointer}button.primary{background:#216044;color:white;border-color:#216044}select,textarea{width:100%}textarea{min-height:76px}label{display:block;margin:8px 0}.check{display:flex;align-items:center;gap:8px;min-height:40px}input[type=checkbox]{width:20px;height:20px;flex:none}input[type=range]{width:100%;accent-color:#216044}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.field{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.set{display:grid;grid-template-columns:42px minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:end;margin:8px 0}.set label{margin:0;font-size:12px}.set input:not([type=checkbox]){width:100%;padding:5px}.set .done{display:grid;justify-items:center;align-self:center}article{border-top:1px solid #d9e3da;padding-top:12px;margin-top:12px}output{font-weight:650}button:disabled{opacity:.55}
+</style>
+<main>
+<header>
+<small>RETURN TO FITNESS · WEEK 1</small>
+<h1>Casey’s workout card</h1>
+<label for="mode">Session</label>
+<select id="mode"><option value="recovery">Sun, Dec 6 · Active recovery</option><option value="strength">Mon, Dec 7 · Full body foundation</option></select>
+</header>
+<section>
+<h2 id="title"></h2><p id="summary"></p>
+<div class="row"><button type="button" id="start" class="primary">Start</button><button type="button" id="finish">Finish</button><output id="clock" aria-live="polite"></output></div>
+</section>
+<form id="form">
+<section><h2>Warm-up &amp; mobility</h2><div id="warm"></div></section>
+<section id="lifting" hidden><h2>Working sets</h2><p>Leave about 4 reps in reserve. Use a light, pain-free load and rest 60–90 seconds between sets. Enter 0 for an unloaded set.</p><div id="exercises"></div></section>
+<section><h2>Cardio &amp; cooldown</h2><label for="cardio">Cardio mode</label><select id="cardio"><option>Flat walk</option><option>Stationary bike</option><option>Skipped</option></select>
+<label for="minutes">Actual cardio minutes</label><input id="minutes" type="number" min="0" step="1" inputmode="numeric" placeholder="Minutes"><div id="cool"></div></section>
+<section><h2>How it felt</h2>
+<label for="status">Session status</label><select id="status"><option>Complete</option><option>Partial</option><option>Rest / missed</option></select>
+<div class="field" id="ratings"></div>
+<label for="reason">Reason if partial, skipped, or missed</label><input id="reason" type="text" style="width:100%">
+<label for="notes">Notes · technique, pain timing, or substitutions</label><textarea id="notes"></textarea>
+<button class="primary" type="submit">Prepare workout log</button>
+</section>
+</form>
+<section id="result" hidden>
+<h2>Send your workout log</h2>
+<p>Copy the log and send it as a reply in this chat so your trainer can use it next time. The card can prepare and copy the log. You send it from the chat.</p>
+<label for="log">Workout log</label><textarea id="log" rows="9" readonly></textarea>
+<button type="button" id="copy" class="primary">Copy workout log</button>
+<p id="feedback" role="status"></p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const plans = {
+  recovery: {
+    date:'2026-12-06', title:'Active recovery',
+    summary:'30–35 min. Walk or bike for 20–25 min at conversational effort, 3–4/10. If unusually tired or sore, take an easy 10–15 min walk or rest.',
+    warm:['3 min easy walk','8 supported ankle rocks per side','6 standing marches per side','6 small shoulder circles each way, if comfortable']
+  },
+  strength: {
+    date:'2026-12-07', title:'Full body foundation',
+    summary:'45–55 min. Suggested start 6:15 AM ET and finish by 7:10 AM. Use pain-free alternatives or skip a movement that reproduces symptoms.',
+    warm:['5 min easy walk or bike','8 ankle rocks per side','6 unloaded sit-to-stands','6 small shoulder circles each way, if comfortable','One easy practice set before each loaded movement']
+  }
+};
+const movements = [
+  ['Box squat','Supported sit-to-stand',8],
+  ['Glute bridge','Standing supported hip extension',10],
+  ['Chest-supported row','Light band row',10],
+  ['Neutral-grip machine chest press','Wall push-up',8],
+  ['Supine heel slide','Supine march',6]
+];
+const cooldown = ['2 min slow walk','Calf stretch, 20 sec per side','Supported hip-flexor stretch, 20 sec per side','5 slow breaths'];
+const ratings = [['effort','Effort'],['back','Back discomfort'],['shoulder','Shoulder discomfort'],['fatigue','Fatigue']];
+const clockFormat = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'});
+function blank(mode){
+  return {start:null,finish:null,warm:[],cool:[],cardio:'Flat walk',minutes:'',status:'Complete',reason:'',notes:'',ratings:{},moves:mode==='strength'?movements.map(([name,alt,reps])=>({name,alt,reps,variation:name,sets:[newSet(reps),newSet(reps)]})):[]};
+}
+function newSet(reps){return {done:false,weight:'',reps:String(reps)}}
+let drafts = {};
+try { drafts = JSON.parse(localStorage.getItem('casey-trainer-dec6-v1') || '{}') || {}; } catch {}
+let mode = $('mode').value;
+let draft;
+function save(){
+  try { localStorage.setItem('casey-trainer-dec6-v1',JSON.stringify(drafts)); } catch {}
+}
+function captureClock(){
+  const {start,finish}=draft;
+  const elapsed=finish&&start?Math.round((new Date(finish)-new Date(start))/60000):null;
+  $('clock').textContent=[start&&`Started ${clockFormat.format(new Date(start))}`,finish&&`Finished ${clockFormat.format(new Date(finish))}`,elapsed!==null&&`${elapsed} min`].filter(Boolean).join(' · ');
+  $('start').disabled=Boolean(start);
+  $('finish').disabled=!start||Boolean(finish);
+}
+function checklist(id,items){
+  const checked=draft[id];
+  $(id).innerHTML=items.map((item,i)=>`<label class="check"><input type="checkbox" ${checked.includes(i)?'checked':''}>${item}</label>`).join('');
+  $(id).querySelectorAll('input').forEach((box,i)=>box.onchange=()=>{
+    draft[id]=box.checked?[...draft[id],i]:draft[id].filter(n=>n!==i);
+    save();
+  });
+}
+function renderSets(){
+  $('exercises').replaceChildren();
+  draft.moves.forEach(move=>{
+    const article=document.createElement('article');
+    article.innerHTML=`<h3>${move.name}</h3><small>Prior actual performance unavailable · 2 × ${move.reps}${move.name==='Supine heel slide'?' per side':''}</small><label>Exercise<select><option>${move.name}</option><option>${move.alt}</option><option>Skip</option></select></label><div class="sets"></div><button type="button" class="add">+ Add set</button>`;
+    const select=article.querySelector('select');
+    select.value=move.variation;
+    select.onchange=()=>{
+      if(move.sets.some(set=>set.done)){
+        select.value=move.variation;
+        return;
+      }
+      move.variation=select.value;
+      save();
+      renderSets();
+    };
+    if(move.sets.some(set=>set.done))select.disabled=true;
+    article.querySelector('.sets').hidden=move.variation==='Skip';
+    article.querySelector('.add').hidden=move.variation==='Skip';
+    article.querySelector('.add').onclick=()=>{move.sets.push(newSet(move.reps));save();renderSets()};
+    move.sets.forEach((set,i)=>{
+      const row=document.createElement('div');
+      row.className='set';
+      row.innerHTML=`<label class="done">${i+1} ✓<input type="checkbox" aria-label="${move.name} set ${i+1} complete"></label><label>Weight lb<input type="number" min="0" step="any" inputmode="decimal" placeholder="lb"></label><label>Reps<input type="number" min="1" step="1" inputmode="numeric"></label><button type="button" aria-label="Remove ${move.name} set ${i+1}">−</button>`;
+      const [done,weight,reps]=row.querySelectorAll('input');
+      done.checked=set.done;
+      weight.value=set.weight;
+      reps.value=set.reps;
+      done.onchange=()=>{set.done=done.checked;select.disabled=move.sets.some(s=>s.done);save()};
+      weight.oninput=()=>{set.weight=weight.value;save()};
+      reps.oninput=()=>{set.reps=reps.value;save()};
+      row.querySelector('button').onclick=()=>{move.sets.splice(i,1);save();renderSets()};
+      article.querySelector('.sets').append(row);
+    });
+    $('exercises').append(article);
+  });
+}
+function render(){
+  draft=drafts[mode] ||= blank(mode);
+  $('result').hidden=true;
+  $('title').textContent=plans[mode].title;
+  $('summary').textContent=plans[mode].summary;
+  $('lifting').hidden=mode!=='strength';
+  captureClock();
+  checklist('warm',plans[mode].warm);
+  checklist('cool',cooldown);
+  renderSets();
+  for(const id of ['cardio','minutes','status','reason','notes']){
+    $(id).value=draft[id];
+    $(id).oninput=()=>{draft[id]=$(id).value;save()};
+  }
+  $('ratings').innerHTML=ratings.map(([id,label])=>`<label>${label} <output id="${id}-value">${draft.ratings[id]??'—'}</output><input id="${id}" type="range" min="0" max="10" value="${draft.ratings[id]??0}"><button type="button" id="${id}-zero">Set 0</button></label>`).join('');
+  for(const [id] of ratings){
+    const setRating=value=>{draft.ratings[id]=value;$(id+'-value').textContent=value;save()};
+    $(id).oninput=()=>setRating($(id).value);
+    $(id+'-zero').onclick=()=>{$(id).value=0;setRating('0')};
+  }
+}
+$('mode').onchange=()=>{mode=$('mode').value;render()};
+$('start').onclick=()=>{draft.start=new Date().toISOString();save();captureClock()};
+$('finish').onclick=()=>{draft.finish=new Date().toISOString();save();captureClock()};
+$('form').onsubmit=event=>{
+  event.preventDefault();
+  const completed=draft.moves.filter(move=>move.variation!=='Skip').flatMap(move=>move.sets.map((set,i)=>set.done?`${move.variation}, set ${i+1}: ${set.reps||'reps unentered'} reps, ${set.weight===''?'load unentered':set.weight==='0'?'unloaded':set.weight+' lb'}`:null).filter(Boolean));
+  const skipped=draft.moves.filter(move=>move.variation==='Skip').map(move=>move.name);
+  const unchecked=draft.moves.filter(move=>move.variation!=='Skip'&&(!move.sets.length||move.sets.some(set=>!set.done))).map(move=>move.variation);
+  const list=(items,indices)=>indices.map(i=>items[i]).join('; ')||'None checked';
+  const when=iso=>iso?clockFormat.format(new Date(iso)):'Unrecorded';
+  $('log').value=[
+    `${plans[mode].date} | ${plans[mode].title} | ${draft.status}`,
+    `Start: ${when(draft.start)} | Finish: ${when(draft.finish)}`,
+    `Warm-up: ${list(plans[mode].warm,draft.warm)}`,
+    ...(mode==='strength'?[`Completed sets: ${completed.join('; ')||'None checked'}`,`Skipped exercises: ${skipped.join(', ')||'None marked'}`,`Unfinished sets: ${unchecked.join(', ')||'None'}`]:[]),
+    `Cardio: ${draft.cardio}${draft.cardio==='Skipped'?'':', '+(draft.minutes===''?'duration unrecorded':draft.minutes+' min')}`,
+    `Cooldown: ${list(cooldown,draft.cool)}`,
+    ratings.map(([id,label])=>`${label}: ${draft.ratings[id]===undefined?'unrecorded':draft.ratings[id]+'/10'}`).join(' | '),
+    `Partial / missed / skipped reason: ${draft.reason||'—'}`,
+    `Notes: ${draft.notes||'—'}`
+  ].join('\n');
+  $('feedback').textContent='';
+  $('result').hidden=false;
+  $('log').focus();
+};
+$('copy').onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText($('log').value);
+    $('feedback').textContent='Copied. Paste it into this chat and tap Send.';
+  }catch{
+    $('log').focus();
+    $('log').select();
+    const copied=document.execCommand('copy');
+    $('feedback').textContent=copied?'Copied. Paste it into this chat and tap Send.':'Touch and hold the log to select and copy it, then send it in this chat.';
+  }
+};
+render();
+</script>
+</html>
